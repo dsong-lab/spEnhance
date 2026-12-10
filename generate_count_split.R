@@ -1,8 +1,9 @@
+
 .libPaths(Sys.getenv("R_LIBS_USER"))
 print(.libPaths())
 
 if (!requireNamespace("countsplit", quietly = TRUE)) {
-  install.packages("countsplit", repos = "http://cran.us.r-project.org")
+  stop("Missing R package countsplit. Install it in the intended R environment first.")
 }
 
 library(countsplit)
@@ -14,7 +15,7 @@ val_data_name <- args[3]
 seed <- as.numeric(args[4])
 
 path_to_data <- sprintf("%s/cnts.csv", prefix)
-cnts <- as.matrix(read.csv(path_to_data, row.names=1))
+cnts <- as.matrix(read.csv(path_to_data, row.names=1, check.names=FALSE))
 
 i <- seed
 

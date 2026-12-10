@@ -1,32 +1,13 @@
 #!/usr/bin/env Rscript
 
-# ========== Install dependencies ==========
-install_if_missing <- function(pkgs) {
-  for (pkg in pkgs) {
-    if (!requireNamespace(pkg, quietly = TRUE)) {
-      message("Installing missing package: ", pkg)
-      install.packages(pkg, repos = "https://cloud.r-project.org")
-    }
-  }
-}
 
-# Necessary CRAN packages
-cran_pkgs <- c("ggplot2", "Matrix")
-install_if_missing(cran_pkgs)
 
-# Bioconductor 
-if (!requireNamespace("BiocManager", quietly = TRUE)) {
-  install.packages("BiocManager", repos = "https://cloud.r-project.org")
-}
-bioc_pkgs <- c("SpatialExperiment", "SummarizedExperiment", "spacexr")
-for (pkg in bioc_pkgs) {
-  if (!requireNamespace(pkg, quietly = TRUE)) {
-    message("Installing missing Bioconductor package: ", pkg)
-    BiocManager::install(pkg, ask = FALSE, update = FALSE)
-  }
-}
 
-# ========== Load Dependencies ==========
+needed <- c("ggplot2", "Matrix", "SpatialExperiment", "SummarizedExperiment", "Seurat", "spacexr")
+missing <- needed[!vapply(needed, requireNamespace, logical(1), quietly=TRUE)]
+if (length(missing)) stop(paste("Missing R packages:", paste(missing, collapse=", ")))
+
+
 suppressMessages({
   library(ggplot2)
   library(SpatialExperiment)
@@ -36,18 +17,18 @@ suppressMessages({
   library(Matrix)
 })
 
-# ========== Parameters ==========
+
 args <- commandArgs(trailingOnly = TRUE)
 
-if (length(args) < 4) {
+if (length(args) < 5) {
   stop("Usage: Rscript run_rctd.R <seurat_ref.rds> <cnts.csv> <locs.csv> <outdir> <num_cores> [seed]")
 }
 
-seurat_file <- args[1]  # annotated scRNA-seq (Seurat RDS)
-cnts_file   <- args[2]  # spatial counts
-locs_file   <- args[3]  # spatial coords
-outdir      <- args[4]  # output folder
-num_cores   <- args[5]  # number of cores used
+seurat_file <- args[1]
+cnts_file   <- args[2]
+locs_file   <- args[3]
+outdir      <- args[4]
+num_cores   <- args[5]
 if (!dir.exists(outdir)) dir.create(outdir, recursive = TRUE)
 if (length(args) >= 6) {
   seed <- suppressWarnings(as.integer(args[6]))
@@ -56,7 +37,7 @@ if (length(args) >= 6) {
   }
 }
 
-# ========== Load single-cell reference ==========
+
 print("Loading single-cell reference...")
 seurat_ref <- readRDS(seurat_file)
 
@@ -69,7 +50,7 @@ reference_se <- SummarizedExperiment(
   colData = cell_types
 )
 print("Reference loaded!")
-# ========== Load spatial transcriptomics data ==========
+
 print("Loading Spatial Trascriptomics Data...")
 cnts <- read.csv(cnts_file, row.names = 1, check.names = FALSE)
 locs <- read.csv(locs_file, row.names = 1)
@@ -85,12 +66,12 @@ spatial_spe <- SpatialExperiment(
   spatialCoords = as.matrix(locs)
 )
 print("ST data loaded!")
-# ========== Run RCTD ==========
+
 print("Running RCTD...")
 rctd_data <- createRctd(spatial_spe, reference_se)
 results_spe <- runRctd(rctd_data, rctd_mode = "multi", max_cores = as.integer(num_cores))
 print("Finished!")
-# ========== Save results ==========
+
 weights <- assay(results_spe, "weights")
 weights <- t(weights)
 
@@ -102,7 +83,7 @@ stopifnot(all(rownames(weights_filt) == rownames(locs_filt)))
 write.csv(weights_filt, file = file.path(outdir, "proportion_celltype.csv"), quote = FALSE)
 write.csv(locs_filt,    file = file.path(outdir, "locs_celltype.csv"), quote = FALSE)
 
-# ========== Build reference matrix ==========
+
 celltype <- seurat_ref$celltype
 keep_cells <- !is.na(celltype) & celltype != ""
 expr_mat <- GetAssayData(seurat_ref, layer = "counts")[, keep_cells]

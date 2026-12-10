@@ -1,14 +1,9 @@
 import argparse
 import os
 from time import time
-
 from skimage.transform import rescale
 import numpy as np
-
-from utils import (
-        load_image, save_image, read_string, write_string,
-        load_tsv, save_tsv, load_csv, save_csv)
-
+from utils import load_image, save_image, read_string, write_string, load_tsv, save_tsv, load_csv, save_csv
 
 def get_image_filename(prefix):
     file_exists = False
@@ -21,19 +16,6 @@ def get_image_filename(prefix):
         raise FileNotFoundError('Image not found')
     return filename
 
-
-# def rescale_image(img, scale):
-#     if img.ndim == 2:
-#         img = rescale(img, scale, preserve_range=True)
-#     elif img.ndim == 3:
-#         channels = img.transpose(2, 0, 1)
-#         channels = [rescale_image(c, scale) for c in channels]
-#         img = np.stack(channels, -1)
-#     else:
-#         raise ValueError('Unrecognized image ndim')
-#     return img
-
-
 def rescale_image(img, scale):
     if img.ndim == 2:
         scale = [scale, scale]
@@ -43,7 +25,6 @@ def rescale_image(img, scale):
         raise ValueError('Unrecognized image ndim')
     img = rescale(img, scale, preserve_range=True)
     return img
-
 
 def get_args():
     parser = argparse.ArgumentParser()
@@ -55,27 +36,22 @@ def get_args():
     args = parser.parse_args()
     return args
 
-
 def main():
-
     args = get_args()
-
-    pixel_size_raw = float(read_string(args.prefix+'pixel-size-raw.txt'))
-    pixel_size = float(read_string(args.prefix+'pixel-size.txt'))
+    pixel_size_raw = float(read_string(args.prefix + 'pixel-size-raw.txt'))
+    pixel_size = float(read_string(args.prefix + 'pixel-size.txt'))
     scale = pixel_size_raw / pixel_size
-
     if args.image:
-        img = load_image(get_image_filename(args.prefix+'he-raw'))
+        img = load_image(get_image_filename(args.prefix + 'he-raw'))
         img = img.astype(np.float32)
         print(f'Rescaling image (scale: {scale:.3f})...')
         t0 = time()
         img = rescale_image(img, scale)
         print(int(time() - t0), 'sec')
         img = img.astype(np.uint8)
-        save_image(img, args.prefix+'he-scaled.jpg')
-
+        save_image(img, args.prefix + 'he-scaled.jpg')
     if args.mask:
-        mask = load_image(args.prefix+'mask-raw.png')
+        mask = load_image(args.prefix + 'mask-raw.png')
         mask = mask > 0
         if mask.ndim == 3:
             mask = mask.any(2)
@@ -84,20 +60,15 @@ def main():
         mask = rescale_image(mask.astype(np.float32), scale)
         print(int(time() - t0))
         mask = mask > 0.5
-        save_image(mask, args.prefix+'mask-scaled.png')
-
+        save_image(mask, args.prefix + 'mask-scaled.png')
     if args.locs:
-        locs = load_csv(args.prefix+'locs-raw.csv')
-        locs = locs * scale
-        locs = locs.round().astype(int)
-        save_csv(locs, args.prefix+'locs.csv')
-
+        locs = load_csv(args.prefix + 'locs-raw.csv')
+        locs[['x', 'y']] = (locs[['x', 'y']] * scale).round().astype(int)
+        save_csv(locs, args.prefix + 'locs.csv')
     if args.radius:
-        radius = float(read_string(args.prefix+'radius-raw.txt'))
+        radius = float(read_string(args.prefix + 'radius-raw.txt'))
         radius = radius * scale
         radius = np.round(radius).astype(int)
-        write_string(radius, args.prefix+'radius.txt')
-
-
+        write_string(radius, args.prefix + 'radius.txt')
 if __name__ == '__main__':
     main()

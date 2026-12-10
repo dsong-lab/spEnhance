@@ -1,0 +1,32 @@
+[
+  {
+    "name": "qmat_part1.npz",
+    "bytes": 83015174,
+    "sha256": "ae4bbdb0bd95049a0f86b1c26467cc35856c6969a2caaaebfa2dc1e6a765b081",
+    "url": "https://raw.githubusercontent.com/dsong-lab/spEnhance/2fe49c2d2f90f19a02bda2856ff225ccd2b3c12a/data/qmat_part1.npz"
+  },
+  {
+    "name": "qmat_part2.npz",
+    "bytes": 83248106,
+    "sha256": "cb7f422a5709d1b29e92409589a1f30781e01ab2e6f460459ff0eb211094ce36",
+    "url": "https://raw.githubusercontent.com/dsong-lab/spEnhance/2fe49c2d2f90f19a02bda2856ff225ccd2b3c12a/data/qmat_part2.npz"
+  },
+  {
+    "name": "qmat_part3.npz",
+    "bytes": 83175406,
+    "sha256": "e7c211a22453812a899e7da86818078ef53c716b2bf227727cb413e14de0a277",
+    "url": "https://raw.githubusercontent.com/dsong-lab/spEnhance/2fe49c2d2f90f19a02bda2856ff225ccd2b3c12a/data/qmat_part3.npz"
+  },
+  {
+    "name": "qmat_part4.npz",
+    "bytes": 83420618,
+    "sha256": "7db971af22f022ee69e97855c4240acd6c1badca7c75e0944dbabe63681688a9",
+    "url": "https://raw.githubusercontent.com/dsong-lab/spEnhance/2fe49c2d2f90f19a02bda2856ff225ccd2b3c12a/data/qmat_part4.npz"
+  },
+  {
+    "name": "qmat_part5.npz",
+    "bytes": 70697555,
+    "sha256": "c63456698ddc3dbd8285a3e4cb812925a5770187849afbbc17924ac2e43d9979",
+    "url": "https://raw.githubusercontent.com/dsong-lab/spEnhance/2fe49c2d2f90f19a02bda2856ff225ccd2b3c12a/data/qmat_part5.npz"
+  }
+]
