@@ -216,7 +216,7 @@ def main():
     ori_radius = int(read_string(input_path(args.prefix, args.radius)))
     radius = ori_radius / 16
     n_train = cnts_train.shape[0]
-    batch_size = max(1, min(16, n_train // 8))
+    batch_size = max(1, min(16, n_train // 16))
     impute(embs=embs, cnts_train=cnts_train, cnts_val=cnts_val, locs=locs, radius=radius, cluster_size=cluster_size, ori_radius=ori_radius, epochs=args.epochs, batch_size=batch_size, prefix=args.prefix, graph_model=args.graph_model, gat_heads=args.gat_heads, n_states=args.n_states, load_saved=args.load_saved, device=args.device, n_jobs=1)
     if args.uq:
         del embs
