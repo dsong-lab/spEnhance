@@ -180,19 +180,7 @@ spEnhance sums predicted counts within each measured spot and compares those
 sums with validation counts to calibrate the intervals. The nominal 95% level
 applies to spot totals. It does not guarantee 95% coverage for individual pixels.
 
-By default, spEnhance writes the following files under `/data/rna_run/uq/`.
-
-| File | Contents |
-| --- | --- |
-| `example_maps/<gene>_circular_local_maps.npz` | One NumPy archive per calibrated gene with the local mean (`local_prediction`), interval bounds (`lower`, `upper`) and tissue mask (`tissue`). |
-| `intervals_per_gene.csv` | Per-gene coverage on spots held out from UQ calibration, median interval width and fraction of tissue locations with a positive lower bound. |
-| `circular_calibration.csv`, `skipped_genes.csv` | Calibration parameters, spot counts and reasons for skipping genes. |
-| `circular_kernel_geometry.csv`, `run_configuration.json` | Spot radius, number of grid pixels per circle, input paths and UQ settings. |
-
-In `intervals_per_gene.csv`, a `heldout_spot_coverage` of 0.93 means that 93%
-of the spot counts reserved for evaluation fell within their intervals.
-In each gene's archive, `selected` marks locations where `lower > 0`. Use
-`tissue & selected` to restrict those locations to tissue.
+By default, spEnhance saves UQ results in the run directory's `uq/` folder.
 
 ## Input formats
 
