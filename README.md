@@ -156,12 +156,43 @@ separate working directory for each experiment.
 
 ### RNA uncertainty quantification
 
-Append `--uq` to an RNA training command, for example
-`bash run_spEnhance_commands.sh --raw /data/rna_input /data/rna_run --uq`.
-For an existing run, use `bash run_final.sh uq /data/rna_run` with the original
-validation counts. UQ sums predicted pixels within each measured spot to
-calibrate nominal 95% intervals. The bounds in `uq/example_maps/` apply to
-the mean over a spot-sized circle centered at each grid point.
+Uncertainty quantification (UQ) adds a prediction interval for each gene's
+**mean expression within a spot-sized circle** centered at each grid point.
+Wider intervals indicate greater uncertainty in that local mean. The original
+pixel-level predictions in `Prediction_val_baseline/cnts-super/` stay unchanged.
+
+Append `--uq` to an RNA training command or run UQ on saved predictions
+without retraining. Choose one of the following commands.
+
+```bash
+# New RNA run with UQ
+bash run_spEnhance_commands.sh --raw /data/rna_input /data/rna_run --uq
+
+# Existing RNA run
+bash run_final.sh uq /data/rna_run
+```
+
+For saved predictions, keep the original validation counts, spot locations,
+radius, image and tissue mask in the run directory. If `uq/` already exists,
+pass `--output-dir /data/rna_run/uq_new` to the second command.
+
+spEnhance sums predicted counts within each measured spot and compares those
+sums with validation counts to calibrate the intervals. The nominal 95% level
+applies to spot totals. It does not guarantee 95% coverage for individual pixels.
+
+By default, spEnhance writes the following files under `/data/rna_run/uq/`.
+
+| File | Contents |
+| --- | --- |
+| `example_maps/<gene>_circular_local_maps.npz` | One NumPy archive per calibrated gene with the local mean (`local_prediction`), interval bounds (`lower`, `upper`) and tissue mask (`tissue`). |
+| `intervals_per_gene.csv` | Per-gene coverage on spots held out from UQ calibration, median interval width and fraction of tissue locations with a positive lower bound. |
+| `circular_calibration.csv`, `skipped_genes.csv` | Calibration parameters, spot counts and reasons for skipping genes. |
+| `circular_kernel_geometry.csv`, `run_configuration.json` | Spot radius, number of grid pixels per circle, input paths and UQ settings. |
+
+In `intervals_per_gene.csv`, a `heldout_spot_coverage` of 0.93 means that 93%
+of the spot counts reserved for evaluation fell within their intervals.
+In each gene's archive, `selected` marks locations where `lower > 0`. Use
+`tissue & selected` to restrict those locations to tissue.
 
 ## Input formats
 
