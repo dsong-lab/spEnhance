@@ -86,7 +86,7 @@ class spEnhanceGAT(nn.Module):
 
 class spEnhance(pl.LightningModule):
 
-    def __init__(self, lr, num_features, num_genes, ori_radius, bias=False, graph_model='gcn', gat_heads=1):
+    def __init__(self, lr, num_features, num_genes, ori_radius, bias=True, graph_model='gcn', gat_heads=1):
         super().__init__()
         self.lr = lr
         self.ori_radius = ori_radius
