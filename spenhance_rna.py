@@ -178,7 +178,7 @@ def impute(embs, cnts_train, cnts_val, locs, radius, cluster_size, ori_radius, e
     cnts_train_range /= mask_size
     h, w = (embs.shape[0], embs.shape[1])
     if tile_size is None:
-        tile_size = min(h, w) // 5
+        tile_size = max(2, min(h, w) // 30)
     step_size = tile_size // 2 if stride is None else stride
     embs_padded = pad_sliding(embs, kernel_size=tile_size, stride=step_size)
     del embs
