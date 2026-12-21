@@ -1,24 +1,17 @@
 import argparse
-import json
 import multiprocessing
 import os
-from spenhance_inputs import input_path
-from itertools import chain
+from spenhance_inputs import flatten, group_sizes, input_path, load_group_info, validate_output_names
 import numpy as np
 import torch
 from tqdm import tqdm
 from spenhance_data import spEnhanceSpotDataset, get_locs, pad_sliding
 from spenhance_model import spEnhance
 from spenhance_training import load_rna_model as train_load_model
+from spenhance_uq import add_uq_arguments, check_uq_options, run_uq
 from utils import load_csv, load_pickle, read_string, save_pickle
 os.environ['CUBLAS_WORKSPACE_CONFIG'] = ':4096:8'
 torch.use_deterministic_algorithms(True)
-
-def flatten(list_of_lists):
-    return list(chain.from_iterable(list_of_lists))
-
-def group_sizes(list_of_lists):
-    return [len(group) for group in list_of_lists]
 
 def preprocess_cnts(cnts, gene_names):
     cnts = cnts.iloc[:, cnts.var().to_numpy().argsort()[::-1]]
@@ -35,23 +28,6 @@ def parse_feature_names(feature_names_raw):
         raise ValueError('At least one feature must be selected.')
     return feature_names
 
-def load_group_info(prefix, group_name='gene-names-group.txt'):
-    group_file = input_path(prefix, group_name)
-    with open(group_file, 'r') as f:
-        loaded_list = json.load(f)
-    if not isinstance(loaded_list, list) or not loaded_list or any((not isinstance(group, list) or not group for group in loaded_list)):
-        raise ValueError('Gene groups must be a nonempty list of nonempty lists')
-    gene_names = flatten(loaded_list)
-    validate_output_names(gene_names)
-    cluster_size = group_sizes(loaded_list)
-    return (gene_names, cluster_size)
-
-def validate_output_names(names):
-    if len(names) == 0 or any((not isinstance(name, str) or not name or name in {'.', '..'} or any((c in name for c in '/\\\x00\n\r\t')) for name in names)):
-        raise ValueError('Feature IDs must be nonempty safe filenames')
-    if len(set(names)) != len(names):
-        raise ValueError('Feature IDs must be unique')
-
 def get_data(prefix, cnts_train_name, cnts_val_name, feature_names, *, locs_name='locs.csv', image_name='he.jpg', embedding_name='embeddings-combined.pickle', group_name='gene-names-group.txt'):
     gene_names, cluster_size = load_group_info(prefix, group_name)
     if input_path(prefix, cnts_train_name) == input_path(prefix, cnts_val_name):
@@ -59,30 +35,36 @@ def get_data(prefix, cnts_train_name, cnts_val_name, feature_names, *, locs_name
     cnts_train = preprocess_cnts(load_csv(input_path(prefix, cnts_train_name)), gene_names)
     cnts_val = preprocess_cnts(load_csv(input_path(prefix, cnts_val_name)), gene_names)
     coordinates = load_csv(input_path(prefix, locs_name))
-    for table in (cnts_train, cnts_val, coordinates):
-        if table.empty or not table.index.is_unique:
-            raise ValueError('Input tables must have nonempty unique spot IDs')
-    if not cnts_train.index.equals(cnts_val.index) or not cnts_train.index.equals(coordinates.index):
-        raise ValueError('RNA TRAIN, VAL and location spot IDs/order must match exactly')
-    if not {'x', 'y'}.issubset(coordinates.columns):
-        raise ValueError('Location table requires x and y columns')
-    if not all((np.isfinite(table.to_numpy(dtype=float)).all() for table in (cnts_train, cnts_val, coordinates[['x', 'y']]))):
-        raise ValueError('Counts and coordinates must be finite')
-    if (cnts_train.to_numpy() < 0).any() or (cnts_val.to_numpy() < 0).any():
-        raise ValueError('RNA counts must be nonnegative')
-    embs = load_pickle(input_path(prefix, embedding_name))
-    embs = np.concatenate([embs[name] for name in feature_names]).transpose(1, 2, 0)
+    validate_spots(cnts_train, coordinates)
+    validate_spots(cnts_val, coordinates)
+    embs = load_embeddings(input_path(prefix, embedding_name), feature_names)
     locs = get_locs(prefix, target_shape=embs.shape[:2], locs_name=locs_name, image_name=image_name)
     return (embs, cnts_train, cnts_val, locs, cluster_size)
 
+
+def validate_spots(counts, coordinates):
+    for table in (counts, coordinates):
+        if table.empty or not table.index.is_unique or table.index.hasnans:
+            raise ValueError('Input tables must have nonempty unique spot IDs')
+    if not counts.index.equals(coordinates.index):
+        raise ValueError('RNA TRAIN, VAL and location spot IDs/order must match exactly')
+    if not {'x', 'y'}.issubset(coordinates.columns):
+        raise ValueError('Location table requires x and y columns')
+    if not all(np.isfinite(table.to_numpy(dtype=float)).all() for table in (counts, coordinates[['x', 'y']])):
+        raise ValueError('Counts and coordinates must be finite')
+    if (counts.to_numpy() < 0).any():
+        raise ValueError('RNA counts must be nonnegative')
+
+
+def load_embeddings(path, feature_names, dtype=None):
+    embs = load_pickle(path)
+    return np.concatenate([np.asarray(embs[name], dtype=dtype) for name in feature_names]).transpose(1, 2, 0)
+
+
 def normalize(embs, cnts_train, cnts_val):
-    embs = embs.copy()
+    # Embeddings are used as supplied. Only the two count matrices are scaled.
     cnts_train = cnts_train.copy()
     cnts_val = cnts_val.copy()
-    embs_mean = np.nanmean(embs, (0, 1))
-    embs_std = np.nanstd(embs, (0, 1))
-    embs -= embs_mean
-    embs /= embs_std + 1e-12
 
     def normalize_cnts(cnts):
         cnts_min = cnts.min(0)
@@ -133,7 +115,7 @@ def predict(h, w, img_feature, model_list, names_list, prefix, y_range, patch_si
             first_map = gene_expr_sum
         del gene_expr_sum
         print('Finished')
-    out_dir = f'{prefix}/Prediction_val_baseline/cnts-super'
+    out_dir = os.path.join(prefix, 'Prediction_val_baseline', 'cnts-super')
     os.makedirs(out_dir, exist_ok=True)
     for gene_idx, gene in enumerate(names_list):
         gene_array = first_map[:, :, gene_idx]
@@ -143,29 +125,46 @@ def predict(h, w, img_feature, model_list, names_list, prefix, y_range, patch_si
 def get_model_kwargs(kwargs):
     return get_model(**kwargs)
 
-def get_model(x_train, y_train, x_val, y_val, locs, radius, ori_radius, cluster_size, prefix, batch_size, epochs, lr, graph_model, gat_heads, load_saved=False, device='cuda', _datasets=None):
+def get_model(x_train, y_train, x_val, y_val, locs, radius, ori_radius, cluster_size,
+              prefix, batch_size, epochs, lr, graph_model, gat_heads, load_saved=False,
+              device='cuda', _datasets=None, locs_val=None, bias=False):
     if _datasets is None:
         dataset = spEnhanceSpotDataset(x_train, y_train, locs, radius)
-        val_dataset = spEnhanceSpotDataset(x_val, y_val, locs, radius)
+        val_dataset = spEnhanceSpotDataset(x_val, y_val, locs if locs_val is None else locs_val, radius)
     else:
         dataset, val_dataset = _datasets
-    model = train_load_model(model_class=spEnhance, model_kwargs=dict(num_features=x_train.shape[-1], num_genes=cluster_size, ori_radius=ori_radius, lr=lr, graph_model=graph_model, gat_heads=gat_heads), dataset=dataset, val_dataset=val_dataset, prefix=prefix, batch_size=batch_size, epochs=epochs, load_saved=load_saved, device=device)
+    model_kwargs = dict(num_features=x_train.shape[-1], num_genes=cluster_size, ori_radius=ori_radius,
+                        lr=lr, graph_model=graph_model, gat_heads=gat_heads, bias=bias)
+    model = train_load_model(model_class=spEnhance, model_kwargs=model_kwargs, dataset=dataset,
+                             val_dataset=val_dataset, prefix=prefix, batch_size=batch_size,
+                             epochs=epochs, load_saved=load_saved, device=device)
     model.eval()
     if device == 'cuda':
         torch.cuda.empty_cache()
     return (model, dataset)
 
-def impute(embs, cnts_train, cnts_val, locs, radius, cluster_size, ori_radius, epochs, batch_size, prefix, graph_model='gcn', gat_heads=1, n_states=1, load_saved=False, device='cuda', n_jobs=1):
+def impute(embs, cnts_train, cnts_val, locs, radius, cluster_size, ori_radius, epochs,
+           batch_size, prefix, graph_model='gcn', gat_heads=1, n_states=1, load_saved=False,
+           device='cuda', n_jobs=1, *, locs_val=None, bias=False, tile_size=None, stride=None):
     names = cnts_train.columns
     cnts_train = cnts_train.to_numpy().astype(np.float32)
     cnts_val = cnts_val.to_numpy().astype(np.float32)
     cnts_train, (cnts_train_min, cnts_train_max), cnts_val, (_, _) = normalize(embs, cnts_train, cnts_val)
-    kwargs_list = [dict(x_train=embs, y_train=cnts_train, x_val=embs, y_val=cnts_val, locs=locs, radius=radius, ori_radius=ori_radius, cluster_size=cluster_size, batch_size=batch_size, epochs=epochs, lr=0.0001, graph_model=graph_model, gat_heads=gat_heads, prefix=f'{prefix}states_baseline/{idx:02d}-val/', load_saved=load_saved, device=device) for idx in range(n_states)]
+    kwargs_list = [
+        dict(x_train=embs, y_train=cnts_train, x_val=embs, y_val=cnts_val,
+             locs=locs, locs_val=locs_val, bias=bias, radius=radius, ori_radius=ori_radius,
+             cluster_size=cluster_size, batch_size=batch_size, epochs=epochs, lr=0.0001,
+             graph_model=graph_model, gat_heads=gat_heads, prefix=f'{prefix}states_baseline/{idx:02d}-val/',
+             load_saved=load_saved, device=device)
+        for idx in range(n_states)
+    ]
     if n_jobs is None or n_jobs < 1:
         n_jobs = n_states
     if n_jobs == 1:
         dataset = spEnhanceSpotDataset(embs, cnts_train, locs, radius)
-        shared_datasets = (dataset, dataset.with_targets(cnts_val))
+        validation = (dataset.with_targets(cnts_val) if locs_val is None else
+                      spEnhanceSpotDataset(embs, cnts_val, locs_val, radius))
+        shared_datasets = (dataset, validation)
         for kwargs in kwargs_list:
             kwargs['_datasets'] = shared_datasets
         out_list = [get_model_kwargs(kwargs) for kwargs in kwargs_list]
@@ -178,8 +177,9 @@ def impute(embs, cnts_train, cnts_val, locs, radius, cluster_size, ori_radius, e
     cnts_train_range = np.stack([cnts_train_min, cnts_train_max], -1)
     cnts_train_range /= mask_size
     h, w = (embs.shape[0], embs.shape[1])
-    tile_size = min(h, w) // 5
-    step_size = tile_size // 2
+    if tile_size is None:
+        tile_size = min(h, w) // 5
+    step_size = tile_size // 2 if stride is None else stride
     embs_padded = pad_sliding(embs, kernel_size=tile_size, stride=step_size)
     del embs
     predict(h=h, w=w, img_feature=embs_padded, model_list=model_list, names_list=names, prefix=prefix, y_range=cnts_train_range, patch_size=tile_size, stride=step_size, batch_size=batch_size, device=device)
@@ -201,7 +201,12 @@ def get_args():
     parser.add_argument('--device', type=str, default='cuda')
     parser.add_argument('--n_states', type=int, default=5)
     parser.add_argument('--load_saved', action='store_true')
-    return parser.parse_args()
+    parser.add_argument('--uq', action='store_true', help='Calibrate local intervals after RNA prediction')
+    add_uq_arguments(parser)
+    args = parser.parse_args()
+    genes = load_group_info(args.prefix, args.rna_groups)[0] if args.uq else None
+    check_uq_options(parser, args, args.prefix, genes, input_path(args.prefix, 'uq'))
+    return args
 
 def main():
     args = get_args()
@@ -213,5 +218,12 @@ def main():
     n_train = cnts_train.shape[0]
     batch_size = max(1, min(16, n_train // 8))
     impute(embs=embs, cnts_train=cnts_train, cnts_val=cnts_val, locs=locs, radius=radius, cluster_size=cluster_size, ori_radius=ori_radius, epochs=args.epochs, batch_size=batch_size, prefix=args.prefix, graph_model=args.graph_model, gat_heads=args.gat_heads, n_states=args.n_states, load_saved=args.load_saved, device=args.device, n_jobs=1)
+    if args.uq:
+        del embs
+        run_uq(args.prefix, val=args.cnts_val_name, locations=args.locs_name, genes=list(cnts_train.columns),
+               radius=args.radius, image=args.image, mask=args.mask, truth_dir=args.truth_dir,
+               map_genes=args.map_genes, workers=args.uq_workers)
+
+
 if __name__ == '__main__':
     main()

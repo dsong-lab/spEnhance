@@ -76,8 +76,8 @@ python -m pip install -r requirements.txt
 ```
 
 RNA-ATAC also uses the dependencies in `requirements-atac.txt`. Count splitting
-requires R and `countsplit`; the reference workflow uses additional R packages
-listed in `requirements-r.txt`.
+uses Python by default. For optional R count splitting or RCTD, install the
+corresponding packages listed in `requirements-r.txt`.
 
 Configure your interpreter and image-model resources:
 
@@ -85,7 +85,7 @@ Configure your interpreter and image-model resources:
 export PYTHON=/absolute/environment/bin/python
 export SPENHANCE_VIT_DIR=/data/weights/hipt
 export HF_HOME=/data/model_cache
-export RSCRIPT=/usr/bin/Rscript
+export RSCRIPT=/usr/bin/Rscript  # optional for Python workflows
 ```
 
 `SPENHANCE_VIT_DIR` contains `vit256_small_dino.pth` and `vit4k_xs_dino.pth`.
@@ -153,6 +153,15 @@ bash run_final.sh --modality rna /data/rna_work/ \
 
 The RNA training command writes results into its working directory. Use a
 separate working directory for each experiment.
+
+### RNA uncertainty quantification
+
+Append `--uq` to an RNA training command, for example
+`bash run_spEnhance_commands.sh --raw /data/rna_input /data/rna_run --uq`.
+For an existing run, use `bash run_final.sh uq /data/rna_run` with the original
+validation counts. UQ sums predicted pixels within each measured spot to
+calibrate nominal 95% intervals. The bounds in `uq/example_maps/` apply to
+the mean over a spot-sized circle centered at each grid point.
 
 ## Input formats
 
@@ -401,8 +410,7 @@ Protein/metabolite also defaults to separate VAL normalization; use
 inference exports the first state's expression map. Saved cell-type
 maps include output scaling; they are not raw softmax probabilities.
 Count-split validation measures reconstruction within the sampled specimen;
-it is not independent biological replication. Calibrated uncertainty intervals
-are not included in this release.
+it is not independent biological replication.
 
 ## Single-script workflow examples
 

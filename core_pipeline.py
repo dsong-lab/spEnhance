@@ -1,14 +1,8 @@
-import argparse, datetime, hashlib, json, os, shutil, subprocess, sys, platform
+import argparse, datetime, json, os, shutil, subprocess, sys, platform
 from importlib import metadata
 from pathlib import Path
+from spenhance_inputs import add_raw_arguments, digest, input_path, stage_raw
 CODE = Path(__file__).resolve().parent
-
-def digest(p):
-    h = hashlib.sha256()
-    with p.open('rb') as f:
-        for b in iter(lambda: f.read(1024 * 1024), b''):
-            h.update(b)
-    return h.hexdigest()
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
@@ -24,7 +18,6 @@ def main():
     ap.add_argument('--rscript', default=os.environ.get('RSCRIPT', 'Rscript'))
     ap.add_argument('--cell-type-col', default='celltype')
     ap.add_argument('--cores', type=int, default=None, help='Default: Python RCTD 8; R RCTD 4')
-    from spenhance_inputs import add_raw_arguments, input_path, stage_raw
     add_raw_arguments(ap, legacy_pixel_size=True)
     ap.set_defaults(image=None, rna_locations=None)
     ap.add_argument('--radius', default='radius.txt', help='Prepared-mode radius file')
@@ -34,6 +27,8 @@ def main():
     ap.add_argument('--no-signatures', type=int, default=10)
     ap.add_argument('--gene-groups', type=int, default=5)
     ap.add_argument('--seed', type=int, default=1, help='Countsplit seed only; baseline does not set a training seed')
+    ap.add_argument('--countsplit-backend', choices=['python', 'r'],
+                    default=os.environ.get('COUNTSPLIT_BACKEND', 'python'))
     ap.add_argument('--cnts-train-name', '--rna-train', default=None)
     ap.add_argument('--cnts-val-name', '--rna-val', default=None)
     ap.add_argument('--epochs', type=int, default=200)
@@ -41,6 +36,7 @@ def main():
     ap.add_argument('--uni-tiling', choices=UNI_TILING_MODES, default=DEFAULT_UNI_TILING)
     ap.add_argument('--device', choices=['cuda', 'cpu'], default='cuda')
     ap.add_argument('--n-states', type=int, default=3)
+    ap.add_argument('--uq', action='store_true', help='Calibrate intervals for spot-sized local averages after RNA prediction')
     ap.add_argument('--celltype-epochs', type=int, default=100)
     ap.add_argument('--celltype-states', type=int, default=5)
     ap.add_argument('--cluster', action='store_true', help='Optional clustering of reference embedding (not GCN hidden features)')
@@ -57,6 +53,10 @@ def main():
     needs_histology = a.mode == 'full' and a.stop_after != 'preprocess'
     needs_split = needs_histology and a.stop_after != 'histology'
     needs_reference = needs_split and a.stop_after != 'split'
+    if a.countsplit_backend not in ('python', 'r') or a.seed < 0:
+        ap.error('Count splitting requires backend python or r and a nonnegative seed')
+    r_split = needs_split and a.countsplit_backend == 'r'
+    r_reference = needs_reference and a.reference_backend == 'r'
     if a.mode == 'prepared' and a.stop_after in ['preprocess', 'histology', 'split', 'reference']:
         ap.error('Prepared mode starts at check; choose --stop-after check/train/plot')
     if needs_reference and (not a.reference or not a.reference_backend):
@@ -110,7 +110,7 @@ def main():
                 part_name = item['name'].replace('qmat_', a.qmat.stem + '_', 1)
                 if not (a.qmat.parent / part_name).is_file():
                     ap.error('Missing qmat part: ' + part_name)
-    if needs_split:
+    if r_split or r_reference:
         resolved = shutil.which(a.rscript)
         if not resolved:
             ap.error('Rscript executable not found: ' + a.rscript)
@@ -184,8 +184,9 @@ def main():
         env_args = ['--scope', scope, '--imports', '--output', out / 'environment-check.json']
         if scope != 'preprocess' and a.stop_after != 'check':
             env_args += ['--device', a.device]
-        if needs_split:
-            env_args += ['--r', 'all' if needs_reference and a.reference_backend == 'r' else 'countsplit', '--rscript', a.rscript]
+        if r_split or r_reference:
+            r_scope = 'all' if r_split and r_reference else 'countsplit' if r_split else 'rctd'
+            env_args += ['--r', r_scope, '--rscript', a.rscript]
         run('environment', 'check_environment.py', *env_args)
         if a.mode == 'full':
             image = a.image or 'he-raw.png'
@@ -213,7 +214,9 @@ def main():
                 return
             run('genes', 'select_genes.py', f'--n-top={a.n_genes}', out / 'cnts.csv', out / 'gene-names.txt')
             run('groups', 'run_nnmf_clustering.py', '--path', out, '--noSignatures', a.no_signatures, '--k', a.gene_groups, '--out', out / 'features_py.csv')
-            run('split', 'generate_count_split.R', out, Path(train).stem.rsplit('_seed_', 1)[0], Path(val).stem.rsplit('_seed_', 1)[0], a.seed, r=True)
+            split_script = 'generate_count_split.R' if r_split else 'generate_count_split.py'
+            run('split', split_script, out, Path(train).stem.rsplit('_seed_', 1)[0],
+                Path(val).stem.rsplit('_seed_', 1)[0], a.seed, r=r_split)
             if not (out / train).exists() or not (out / val).exists():
                 raise ValueError('Full-mode count names must end in _seed_<seed>.csv')
             if stop('split'):
@@ -244,7 +247,9 @@ def main():
         run('check', 'check_inputs.py', prefix, '--train', train, '--val', val)
         if stop('check'):
             return
-        run('train', 'spenhance_rna.py', prefix, '--cnts_train_name', train, '--cnts_val_name', val, '--features', 'vit,uni,combined', '--graph-model', 'gcn', '--epochs', a.epochs, '--device', a.device, '--n_states', a.n_states)
+        run('train', 'spenhance_rna.py', prefix, '--cnts_train_name', train, '--cnts_val_name', val,
+            '--features', 'vit,uni,combined', '--graph-model', 'gcn', '--epochs', a.epochs,
+            '--device', a.device, '--n_states', a.n_states, *(['--uq'] if a.uq else []))
         run('summary', 'summarize_baseline.py', prefix)
         if stop('train'):
             return

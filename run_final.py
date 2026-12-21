@@ -9,6 +9,15 @@ def main():
     if argv and argv[0] == 'prepare-inputs':
         from spenhance_inputs import main as prepare_inputs
         return prepare_inputs(argv[1:])
+    if argv and argv[0] == 'count-split':
+        from generate_count_split import main as split_counts
+        return split_counts(argv[1:])
+    if argv and argv[0] == 'uq':
+        from spenhance_uq import main as uq
+        return uq(argv[1:])
+    if argv and argv[0] == 'rna-benchmark':
+        from spenhance_benchmark import main as benchmark
+        return benchmark(argv[1:])
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument('--modality', choices=['rna', 'protein', 'metabolite', 'rna-atac', 'isoform', 'apa', 'celltype'], default='protein')
     if sum((arg == '--modality' or arg.startswith('--modality=') for arg in argv)) > 1:
@@ -16,6 +25,9 @@ def main():
     if not argv or argv == ['--help']:
         print('spEnhance workflows: --modality {rna,protein,metabolite,rna-atac,isoform,apa,celltype}')
         print('Raw file preparation: run_final.py prepare-inputs --help')
+        print('Python count splitting: run_final.py count-split --help')
+        print('Uncertainty for saved RNA maps: run_final.py uq --help')
+        print('Prepared RNA benchmarks: run_final.py rna-benchmark --help')
         print('Append --help after selecting a modality for its input contract.')
         return
     selected, remaining = parser.parse_known_args(argv)

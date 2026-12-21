@@ -21,7 +21,11 @@ REFERENCE=${REFERENCE:-/data/reference.h5ad}
 QMAT=${QMAT:-/data/qmat.npz}
 DEVICE=${DEVICE:-cuda}
 UNI_TILING=${UNI_TILING:-overlap-average}
-EPOCHS=${EPOCHS:-300}
+if [[ "$ACTION" == rna-benchmark ]]; then
+    EPOCHS=${EPOCHS:-400}
+else
+    EPOCHS=${EPOCHS:-300}
+fi
 STATES=${STATES:-1}
 SEED=${SEED:-1}
 GENE_EPOCHS=${GENE_EPOCHS:-30}
@@ -42,7 +46,7 @@ if [[ "$ACTION" == help || "$ACTION" == --help ]]; then
     printf '%s\n' \
       'Usage: bash run_workflow.sh ACTION [OPTIONS]' \
       'Actions:' \
-      '  prepare-inputs, rna-raw, uni, rna-full, rna, protein, metabolite, reference, celltype' \
+      '  prepare-inputs, rna-raw, uni, rna-full, rna, rna-benchmark, uq, protein, metabolite, reference, celltype' \
       '  isoform-prepare, isoform-run, isoform-predict' \
       '  apa-prepare, apa-run, apa-predict' \
       '  atac-features, atac-prepare, atac-train, atac-run, atac-predict' \
@@ -67,6 +71,12 @@ case "$ACTION" in
         ;;
     rna-full)
         bash run_spEnhance_commands.sh "$INPUT_DIR" "$OUTPUT_DIR" "$UNI_TILING" "$@"
+        ;;
+    uq)
+        bash run_final.sh uq "$INPUT_DIR" --output-dir "$OUTPUT_DIR" "$@"
+        ;;
+    rna-benchmark)
+        bash run_final.sh rna-benchmark "$INPUT_DIR" --output-dir "$OUTPUT_DIR" --device "$DEVICE" --epochs "$EPOCHS" "$@"
         ;;
     rna)
         bash run_final.sh --modality rna "${INPUT_DIR%/}/" \

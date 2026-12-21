@@ -1,15 +1,59 @@
 import argparse
+import csv
 import hashlib
 import json
 import shutil
 import subprocess
 import sys
+from itertools import chain
 from pathlib import Path
 
 
 def input_path(prefix, name):
     path = Path(name).expanduser()
     return (path if path.is_absolute() else Path(prefix).expanduser() / path).resolve()
+
+
+def flatten(list_of_lists):
+    return list(chain.from_iterable(list_of_lists))
+
+
+def group_sizes(list_of_lists):
+    return [len(group) for group in list_of_lists]
+
+
+def load_group_info(prefix, group_name='gene-names-group.txt'):
+    group_file = input_path(prefix, group_name)
+    with open(group_file, 'r') as f:
+        loaded_list = json.load(f)
+    if not isinstance(loaded_list, list) or not loaded_list or any((not isinstance(group, list) or not group for group in loaded_list)):
+        raise ValueError('Gene groups must be a nonempty list of nonempty lists')
+    gene_names = flatten(loaded_list)
+    validate_output_names(gene_names)
+    cluster_size = group_sizes(loaded_list)
+    return (gene_names, cluster_size)
+
+
+def read_gene_counts(path, genes):
+    """Read the spot ID and only the selected genes, in model-head order."""
+    import pandas as pd
+    with Path(path).open(newline='') as stream:
+        header = next(csv.reader(stream))[1:]
+    if len(set(header)) != len(header):
+        raise ValueError(f'Duplicate gene names in {path}')
+    selected = set(genes)
+    missing = selected.difference(header)
+    if missing:
+        raise ValueError(f'Missing genes in {path}: {sorted(missing)}')
+    columns = [0] + [i for i, name in enumerate(header, 1) if name in selected]
+    return pd.read_csv(path, usecols=columns, index_col=0).loc[:, genes]
+
+
+def validate_output_names(names):
+    if len(names) == 0 or any((not isinstance(name, str) or not name or name in {'.', '..'} or any((c in name for c in '/\\\x00\n\r\t')) for name in names)):
+        raise ValueError('Feature IDs must be nonempty safe filenames')
+    if len(set(names)) != len(names):
+        raise ValueError('Feature IDs must be unique')
 
 
 def add_raw_arguments(parser, legacy_pixel_size=False):
@@ -27,8 +71,11 @@ def add_raw_arguments(parser, legacy_pixel_size=False):
 
 
 def digest(path):
+    h = hashlib.sha256()
     with Path(path).open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            h.update(block)
+    return h.hexdigest()
 
 
 def stage_raw(prefix, output, *, image='he-raw.png', counts='cnts.csv', locations='locs-raw.csv', radius='radius-raw.txt', pixel_size_raw='pixel-size-raw.txt', pixel_size='pixel-size.txt', target_spacing=None):
